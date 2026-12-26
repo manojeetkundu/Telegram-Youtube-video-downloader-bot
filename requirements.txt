@@ -1,2 +1,5 @@
 ffmpeg-python>=0.2.0
-pip install pytube
+pytube==17.0.0
+# or
+pytube>=17.0.0
+
