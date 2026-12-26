@@ -1,1 +1,2 @@
-
+sudo apt install ffmpeg
+pip install pytube
