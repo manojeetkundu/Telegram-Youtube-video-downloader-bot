@@ -1,12 +1,13 @@
-import json
 import os
 import re
 import subprocess
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import requests
 from pytubefix import YouTube
 
-# Environment variable se token lein, ya testing ke liye yahan paste karein
+# Render Environment Variables me BOT_TOKEN set karein
 BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
 BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
@@ -14,7 +15,24 @@ DOWNLOAD_DIR = "downloads"
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 FORMATS = ["Audio", "144p", "240p", "360p", "480p", "720p", "1080p", "1440p", "2160p"]
-user_links = {}  # .txt files ki jagah user_id ke hisaab se link store hoga
+user_links = {}
+
+
+class HealthCheckHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"Bot is running!")
+
+    def log_message(self, format, *args):
+        pass
+
+
+def start_health_server():
+    port = int(os.getenv("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), HealthCheckHandler)
+    print(f"Health server running on port {port}")
+    server.serve_forever()
 
 
 def send_message(chat_id, text):
@@ -90,7 +108,6 @@ def handle_download(chat_id, selected_format):
         safe_title = re.sub(r"[^a-zA-Z0-9 ]", "", yt.title).strip() or "video"
         prefix = os.path.join(DOWNLOAD_DIR, f"{chat_id}_{safe_title}")
 
-        # Audio download
         input_audio = f"{prefix}_audio"
         audio_stream = (
             yt.streams.filter(abr="128kbps").first()
@@ -113,7 +130,6 @@ def handle_download(chat_id, selected_format):
             else:
                 send_audio(chat_id, output_media)
         else:
-            # Video download + merge with audio
             input_video = f"{prefix}_video"
             video_stream = yt.streams.filter(res=selected_format).first()
             if not video_stream:
@@ -140,7 +156,6 @@ def handle_download(chat_id, selected_format):
         print(f"Download error for {chat_id}: {e}")
         send_message(chat_id, "Download ya conversion me error aaya. Dobara try karein.")
     finally:
-        # Server storage bachane ke liye sabhi temp aur final files delete karein
         safe_remove(input_audio)
         safe_remove(input_video)
         safe_remove(output_media)
@@ -180,6 +195,8 @@ def read_msg(offset):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=start_health_server, daemon=True).start()
+
     print("Bot started...")
     current_offset = 0
     while True:
