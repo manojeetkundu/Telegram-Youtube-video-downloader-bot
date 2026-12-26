@@ -1,155 +1,191 @@
-import requests
 import json
-import time
-from pytube import YouTube
-import re
 import os
+import re
 import subprocess
+import time
+import requests
+from pytubefix import YouTube
 
-def read_msg(offset):
-    data = {
-        "offset": offset,
-    }
-    resp = requests.get(base_url+'/getUpdates', data=data)
-    dataframe = resp.json()
+# Environment variable se token lein, ya testing ke liye yahan paste karein
+BOT_TOKEN = os.getenv("BOT_TOKEN", "YOUR_BOT_TOKEN_HERE")
+BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}"
 
-    for i in dataframe["result"]:
-        try:
-            print(i["message"]["text"])
-            yt = YouTube(i["message"]["text"])
-            if len(yt.streams) > 0:
-                f = open(i["message"]["from"]["username"] + '.txt', 'w')
-                f.write(i["message"]["text"])
-                f.close()
+DOWNLOAD_DIR = "downloads"
+os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-                keyboard = [[{"text": "Audio"}]]
-                keyboard_res = [[{"text": "144p"}], [{"text": "240p"}], [{"text": "360p"}], [{"text": "480p"}], [{"text": "720p"}], [{"text": "1080p"}], [{"text": "1440p"}], [{"text": "2160p"}]]
+FORMATS = ["Audio", "144p", "240p", "360p", "480p", "720p", "1080p", "1440p", "2160p"]
+user_links = {}  # .txt files ki jagah user_id ke hisaab se link store hoga
 
-                for k in range(8):
-                    if yt.streams.filter(res=formats[k+1]):
-                        keyboard.append(keyboard_res[k])
 
-                send_download(i["message"]["from"]["id"], keyboard)
-            else:
-                send_message(i["message"]["from"]["id"], 'Can not download this video')
+def send_message(chat_id, text):
+    url = f"{BASE_URL}/sendMessage"
+    payload = {"chat_id": chat_id, "text": text}
+    requests.post(url, json=payload, timeout=30)
 
-        except:
-            try:
-                if i["message"]["text"] in formats:
-                    f = open(i["message"]["from"]["username"] + '.txt')
-                    link = f.readline()
-                    f.close()
 
-                    yt = YouTube(link)
-                    title = re.sub(r"[^a-zA-Z0-9 ]", "", yt.title)
-                    username = i["message"]["from"]["username"] + '/'
-
-                    try:
-                        os.mkdir(username)
-                    except:
-                        pass
-                    
-                    # Downloading audio
-                    input_audio = username + title + ' - audio'
-                    try:
-                        audio = yt.streams.filter(abr='128kbps')
-                        audio[0].download(filename = input_audio)
-                    except:
-                        audio = yt.streams.filter(type='audio')
-                        audio[0].download(filename = input_audio)
-
-                    if i["message"]["text"] == 'Audio':
-                        # Converting audio
-                        output_media = username + title + ' - ' + i["message"]["text"] + '.mp3'
-                        subprocess.call(["ffmpeg", "-i", input_audio, output_media, "-y"])
-                        os.remove(input_audio)
-                        size = round(os.path.getsize(output_media) / 1024 / 1024, 2)
-
-                        if size > 50:
-                            send_message(i["message"]["from"]["id"], 'Done! ' + str(size) + 'MB')
-                        else:
-                            send_audio(i["message"]["from"]["id"], output_media)
-
-                    else:
-                        # Downloading video and merging
-                        input_video = username + title + ' - video'
-                        video = yt.streams.filter(res=i["message"]["text"])
-                        video[0].download(filename = input_video)
-
-                        output_media = username + title + ' - ' + i["message"]["text"] + '.mp4'
-                        subprocess.call(["ffmpeg", "-i", input_video, "-i", input_audio, "-c", "copy", output_media, "-y"])
-                        os.remove(input_video)
-                        os.remove(input_audio)
-                        size = round(os.path.getsize(output_media) / 1024 / 1024, 2)
-
-                        if size > 50:
-                            send_message(i["message"]["from"]["id"], 'Done! ' + str(size) + 'MB')
-                        else:
-                            send_video(i["message"]["from"]["id"], output_media)
-
-            except:
-                pass
-
-    if dataframe["result"]:
-        return dataframe["result"][-1]["update_id"] + 1
-
-def send_download(user, keyboard):
-    base_url_download = base_url + '/sendMessage'
-    headers = {"Content-Type": "application/json"}
-    data = {
-        "chat_id": user,
-        "text": "Select option",
+def send_download_options(chat_id, keyboard):
+    url = f"{BASE_URL}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": "Select format:",
         "reply_markup": {
             "keyboard": keyboard,
             "resize_keyboard": True,
             "one_time_keyboard": True,
-            }
-        }
-    data = json.dumps(data)
-    resp = requests.post(base_url_download, data=data, headers=headers)
-
-def send_message(user, message):
-    base_url_message = base_url + '/sendMessage'
-    headers = {"Content-Type": "application/json"}
-    data = {
-        "chat_id": user,
-        "text": message,
-        }
-
-    data = json.dumps(data)
-    resp = requests.post(base_url_message, data=data, headers=headers)
-
-def send_audio(user, audio):
-    base_url_audio = base_url + '/sendAudio'
-    audio = open(audio, 'rb')
-    data = {
-        "chat_id": user
-        }
-    files = {
-        "audio": audio
+        },
     }
-    resp = requests.get(base_url_audio, data=data, files=files)
+    requests.post(url, json=payload, timeout=30)
 
-def send_video(user, video):
-    base_url_video = base_url + '/sendVideo'
-    video = open(video, 'rb')
-    data = {
-        "chat_id": user
-        }
-    files = {
-        "video": video
-    }
-    resp = requests.get(base_url_video, data=data, files=files)
 
-############################################
+def send_audio(chat_id, file_path):
+    url = f"{BASE_URL}/sendAudio"
+    with open(file_path, "rb") as audio_file:
+        requests.post(url, data={"chat_id": chat_id}, files={"audio": audio_file}, timeout=120)
 
-base_url = 'MY_MP3_TOKEN'
-offset = 0
-formats = ['Audio', '144p', '240p', '360p', '480p', '720p', '1080p', '1440p', '2160p']
 
-while True:
+def send_video(chat_id, file_path):
+    url = f"{BASE_URL}/sendVideo"
+    with open(file_path, "rb") as video_file:
+        requests.post(url, data={"chat_id": chat_id}, files={"video": video_file}, timeout=120)
+
+
+def safe_remove(file_path):
+    if file_path and os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+        except OSError as e:
+            print(f"File delete error ({file_path}): {e}")
+
+
+def handle_link(chat_id, text):
+    yt = YouTube(text)
+    if len(yt.streams) == 0:
+        send_message(chat_id, "Cannot download this video.")
+        return
+
+    user_links[chat_id] = text
+    keyboard = [[{"text": "Audio"}]]
+
+    for res in FORMATS[1:]:
+        if yt.streams.filter(res=res):
+            keyboard.append([{"text": res}])
+
+    send_download_options(chat_id, keyboard)
+
+
+def handle_download(chat_id, selected_format):
+    link = user_links.get(chat_id)
+    if not link:
+        send_message(chat_id, "Please send a YouTube link first.")
+        return
+
+    send_message(chat_id, f"Downloading {selected_format}... please wait.")
+
+    input_audio = None
+    input_video = None
+    output_media = None
+
     try:
-        offset = read_msg(offset)
-    except:
-        pass
-    time.sleep(1)
+        yt = YouTube(link)
+        safe_title = re.sub(r"[^a-zA-Z0-9 ]", "", yt.title).strip() or "video"
+        prefix = os.path.join(DOWNLOAD_DIR, f"{chat_id}_{safe_title}")
+
+        # Audio download
+        input_audio = f"{prefix}_audio"
+        audio_stream = (
+            yt.streams.filter(abr="128kbps").first()
+            or yt.streams.filter(only_audio=True).first()
+        )
+        audio_stream.download(filename=input_audio)
+
+        if selected_format == "Audio":
+            output_media = f"{prefix}.mp3"
+            subprocess.run(
+                ["ffmpeg", "-i", input_audio, output_media, "-y"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            size_mb = round(os.path.getsize(output_media) / (1024 * 1024), 2)
+
+            if size_mb > 50:
+                send_message(chat_id, f"File size ({size_mb} MB) Telegram ke 50 MB limit se badi hai.")
+            else:
+                send_audio(chat_id, output_media)
+        else:
+            # Video download + merge with audio
+            input_video = f"{prefix}_video"
+            video_stream = yt.streams.filter(res=selected_format).first()
+            if not video_stream:
+                send_message(chat_id, f"{selected_format} available nahi hai.")
+                return
+
+            video_stream.download(filename=input_video)
+            output_media = f"{prefix}_{selected_format}.mp4"
+
+            subprocess.run(
+                ["ffmpeg", "-i", input_video, "-i", input_audio, "-c", "copy", output_media, "-y"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            size_mb = round(os.path.getsize(output_media) / (1024 * 1024), 2)
+
+            if size_mb > 50:
+                send_message(chat_id, f"File size ({size_mb} MB) Telegram ke 50 MB limit se badi hai.")
+            else:
+                send_video(chat_id, output_media)
+
+    except Exception as e:
+        print(f"Download error for {chat_id}: {e}")
+        send_message(chat_id, "Download ya conversion me error aaya. Dobara try karein.")
+    finally:
+        # Server storage bachane ke liye sabhi temp aur final files delete karein
+        safe_remove(input_audio)
+        safe_remove(input_video)
+        safe_remove(output_media)
+
+
+def read_msg(offset):
+    resp = requests.get(f"{BASE_URL}/getUpdates", params={"offset": offset, "timeout": 20}, timeout=30)
+    data = resp.json()
+
+    if not data.get("ok"):
+        print("Telegram API error:", data)
+        return offset
+
+    for update in data.get("result", []):
+        offset = update["update_id"] + 1
+        message = update.get("message", {})
+        text = message.get("text")
+        chat_id = message.get("chat", {}).get("id")
+
+        if not text or not chat_id:
+            continue
+
+        print(f"[{chat_id}]: {text}")
+
+        if text in FORMATS:
+            handle_download(chat_id, text)
+        elif "youtube.com" in text or "youtu.be" in text:
+            try:
+                handle_link(chat_id, text)
+            except Exception as e:
+                print(f"Link error: {e}")
+                send_message(chat_id, "Invalid YouTube link ya video accessible nahi hai.")
+        else:
+            send_message(chat_id, "Kripya ek valid YouTube link bhejein.")
+
+    return offset
+
+
+if __name__ == "__main__":
+    print("Bot started...")
+    current_offset = 0
+    while True:
+        try:
+            current_offset = read_msg(current_offset)
+        except Exception as e:
+            print(f"Polling error: {e}")
+            time.sleep(3)
+        time.sleep(1)
