@@ -1,5 +1,2 @@
-ffmpeg-python>=0.2.0
-pytube==17.0.0
-# or
-pytube>=17.0.0
-
+requests
+pytubefix
